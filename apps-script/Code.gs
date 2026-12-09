@@ -66,14 +66,28 @@ function load_(req) {
   var menu = readMenu_(settings);
   var round = currentRound_();
   var token = String(req.token || '');
+  var current = round ? readOrders_().filter(function (o) { return o.roundId === round.id && o.status === '有效'; }) : [];
   var mine = [];
-  if (round && /^[A-Za-z0-9_-]{16,100}$/.test(token)) {
+  if (/^[A-Za-z0-9_-]{16,100}$/.test(token)) {
     var hash = sha256_(token);
-    mine = readOrders_().filter(function (o) {
-      return o.roundId === round.id && o.status === '有效' && o.hash === hash;
-    }).map(publicOrder_);
+    mine = current.filter(function (o) { return o.hash === hash; }).map(publicOrder_);
   }
-  return { ok: true, settings: settings, menu: menu, round: round, orders: mine, today: dateKey_(new Date()), serverTime: new Date().toISOString() };
+  return {
+    ok: true, settings: settings, menu: menu, round: round, orders: mine, hot: hotItems_(current, menu),
+    today: dateKey_(new Date()), serverTime: new Date().toISOString()
+  };
+}
+
+/** 這一輪的熱銷前三名：依品項加總杯數（不分尺寸糖度冰塊），同杯數照菜單順序。只回品項和杯數，不含名字。 */
+function hotItems_(orders, menu) {
+  var qty = {};
+  orders.forEach(function (o) { qty[o.itemId] = (qty[o.itemId] || 0) + o.qty; });
+  var sort = {};
+  menu.forEach(function (m) { sort[m.id] = m.sort; });
+  return Object.keys(qty).filter(function (id) { return qty[id] > 0 && sort.hasOwnProperty(id); })
+    .sort(function (a, b) { return qty[b] - qty[a] || sort[a] - sort[b]; })
+    .slice(0, 3)
+    .map(function (id, i) { return { itemId: id, qty: qty[id], rank: i + 1 }; });
 }
 
 /** 統計：要統計密碼（不分大小寫）。回傳有單的日期清單，和指定日期的全部有效訂單。 */

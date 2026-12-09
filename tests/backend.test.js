@@ -284,3 +284,25 @@ test('統計不含已刪除的單', () => {
   post({ action: 'remove', orderId: id, token: TOKEN_A });
   assert.deepEqual(post({ action: 'stats', pass: 'demo' }).orders.map(o => o.drinker), ['小華']);
 });
+
+test('熱銷前三名：這一輪、有效單、依品項加總杯數，同杯數照菜單順序，不含名字', () => {
+  const { post, tick } = boot();
+  const T = n => 'token' + String(n).repeat(16);
+  post({ action: 'add', token: T(1), order: good({ itemId: 'D030', qty: 2 }) });               // 波霸奶茶 2
+  post({ action: 'add', token: T(2), order: good({ itemId: 'D030', sugar: '無糖', qty: 1 }) }); // 波霸奶茶 +1（糖度不同也算同品項）
+  post({ action: 'add', token: T(3), order: good({ itemId: 'D037', qty: 1 }) });               // 紅茶拿鐵 1
+  post({ action: 'add', token: T(4), order: good({ itemId: 'D003', size: '中杯', qty: 1 }) }); // 四季春青茶 1（菜單較前面）
+  post({ action: 'add', token: T(5), order: good({ itemId: 'D001', size: '中杯', qty: 1 }) }); // 茉莉綠茶 1
+  const del = post({ action: 'add', token: T(6), order: good({ itemId: 'D050', qty: 9 }) }).orderId; // 之後刪掉
+  post({ action: 'remove', orderId: del, token: T(6) });
+  const hot = post({ action: 'load' }).hot;
+  assert.deepEqual(hot, [
+    { itemId: 'D030', qty: 3, rank: 1 },
+    { itemId: 'D001', qty: 1, rank: 2 },
+    { itemId: 'D003', qty: 1, rank: 3 }
+  ]);
+  assert.equal(JSON.stringify(hot).includes('小明'), false);
+  // 開新一輪就重算
+  post({ action: 'openRound', adminCode: 'secret-admin' });
+  assert.deepEqual(post({ action: 'load' }).hot, []);
+});
