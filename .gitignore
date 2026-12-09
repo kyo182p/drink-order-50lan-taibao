@@ -1,0 +1,5 @@
+tests/shots/
+tests/e2e-result.json
+tools/__pycache__/
+node_modules/
+.DS_Store
