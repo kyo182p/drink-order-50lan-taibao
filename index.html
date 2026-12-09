@@ -63,7 +63,6 @@
   .sec-title .right { margin-left: auto; }
 
   label.field { display: block; font-weight: 700; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   input[type=text], input[type=search], input[type=password], input[type=datetime-local], textarea {
     width: 100%; min-height: 46px; padding: 10px 12px; border: 1.5px solid #B8C2D3; border-radius: 10px; background: #fff;
   }
@@ -189,19 +188,7 @@
   <section id="orderCard" class="card" hidden>
     <h2 class="sec-title" id="formTitle">點一杯</h2>
     <fieldset id="orderForm" style="border:0;margin:0;padding:0;min-width:0">
-      <div class="row2">
-        <div>
-          <label class="field" for="orderedBy">你的名字</label>
-          <input id="orderedBy" type="text" maxlength="20" autocomplete="nickname" placeholder="例：小明">
-        </div>
-        <div>
-          <label class="field" for="drinker">喝的人</label>
-          <input id="drinker" type="text" maxlength="20" list="nameList" autocomplete="off" placeholder="幫別人點就改">
-          <datalist id="nameList"></datalist>
-        </div>
-      </div>
-
-      <div class="group" id="gDrink">
+      <div class="group" id="gDrink" style="margin-top:0">
         <p class="group-title">飲料</p>
         <div id="pickerOpen">
           <label class="sr" for="search">搜尋飲料</label>
@@ -231,6 +218,11 @@
         <div class="group">
           <label class="field" for="note">備註（可不填）</label>
           <input id="note" type="text" maxlength="50" placeholder="例：要吸管套">
+        </div>
+        <div class="group" id="gName">
+          <label class="group-title" for="drinker" style="display:block">這杯是誰的</label>
+          <input id="drinker" type="text" maxlength="20" list="nameList" autocomplete="off" placeholder="填名字，例：小明">
+          <datalist id="nameList"></datalist>
         </div>
         <p id="subtotal" class="subtotal"></p>
       </div>
@@ -572,7 +564,7 @@
     var open = isOpen();
     list.forEach(function (o) {
       var label = DrinkSummary.lineLabel({ name: o.name, size: o.size, sugar: o.sugar, ice: o.ice, toppings: DrinkSummary.normalizeToppings(o.toppings, S.data.settings) });
-      var who = o.drinker === o.orderedBy ? o.drinker : '幫' + o.drinker + '點';
+      var who = o.drinker;
       ul.appendChild(h('li', { 'data-order': o.id }, [h('div', { class: 'mine-row' }, [
         h('div', { class: 'what' }, [
           h('div', null, [label + ' ', h('span', { style: 'white-space:nowrap', text: '× ' + o.qty })]),
@@ -647,14 +639,12 @@
   /* ---------- 送出、修改 ---------- */
   function check() {
     var sel = S.sel;
-    var by = $('orderedBy').value.trim();
     var dr = $('drinker').value.trim();
-    if (!by) return ['orderedBy', '還沒填你的名字'];
-    if (!dr) return ['drinker', '還沒填喝的人'];
     if (!sel.itemId) return ['gDrink', '還沒選飲料'];
     if (!sel.size) return ['gSize', '還沒選尺寸'];
     if (!sel.sugar) return ['gSugar', '還沒選糖度'];
     if (!sel.ice) return ['gIce', '還沒選冰塊'];
+    if (!dr) return ['drinker', '還沒填這杯是誰的'];
     return null;
   }
 
@@ -672,8 +662,7 @@
       return;
     }
     var sel = S.sel;
-    var by = $('orderedBy').value.trim();
-    store.set('name', by);
+    var by = $('drinker').value.trim();
     var order = {
       itemId: sel.itemId, size: sel.size, sugar: sel.sugar, ice: sel.ice, toppings: sel.toppings,
       qty: sel.qty, note: $('note').value.trim(), drinker: $('drinker').value.trim(), orderedBy: by
@@ -690,7 +679,7 @@
       S.sel = blankSel();
       S.search = '';
       $('search').value = '';
-      $('drinker').value = by;
+      $('drinker').value = '';
       $('note').value = '';
       $('formTitle').textContent = '點一杯';
       $('cancelEdit').hidden = true;
@@ -723,7 +712,7 @@
   function cancelEdit() {
     S.editing = null;
     S.sel = blankSel();
-    $('drinker').value = $('orderedBy').value.trim();
+    $('drinker').value = '';
     $('formTitle').textContent = '點一杯';
     $('submitBtn').textContent = '送出這杯';
     $('cancelEdit').hidden = true;
@@ -791,14 +780,6 @@
   }
 
   /* ---------- 事件 ---------- */
-  $('orderedBy').value = store.get('name', '');
-  $('drinker').value = $('orderedBy').value;
-  var lastBy = $('orderedBy').value;
-  $('orderedBy').addEventListener('input', function () {
-    var v = $('orderedBy').value;
-    if ($('drinker').value === lastBy) $('drinker').value = v;
-    lastBy = v;
-  });
   $('search').addEventListener('input', function (e) { S.search = e.target.value; renderPicker(); });
   $('changeDrink').addEventListener('click', function () { S.sel.itemId = null; renderPicker(); renderOptions(); $('search').focus(); });
   $('qtyMinus').addEventListener('click', function () { if (S.sel.qty > 1) { S.sel.qty--; renderOptions(); } });

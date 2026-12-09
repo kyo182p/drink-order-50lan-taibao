@@ -51,11 +51,7 @@ def wait_ready(page):
     page.wait_for_selector("#orderCard:not([hidden])", timeout=15000)
 
 
-def order(page, drink, size, sugar, ice, name=None, drinker=None, tops=(), qty=1):
-    if name is not None:
-        page.fill("#orderedBy", name)
-    if drinker is not None:
-        page.fill("#drinker", drinker)
+def order(page, drink, size, sugar, ice, who="", tops=(), qty=1):
     if not page.locator("#pickedBar").is_hidden():
         page.click("#changeDrink")
     page.fill("#search", drink)
@@ -67,6 +63,7 @@ def order(page, drink, size, sugar, ice, name=None, drinker=None, tops=(), qty=1
         page.locator("#topChips .chip", has_text=t).click()
     for _ in range(qty - 1):
         page.click("#qtyPlus")
+    page.fill("#drinker", who)
     page.click("#submitBtn")
 
 
@@ -103,7 +100,7 @@ def main():
         page.locator("#sizeChips .chip", has_text="大杯").click()
         page.locator("#sugarChips .chip", has_text="微糖").click()
         page.locator("#iceChips .chip", has_text="少冰").click()
-        page.fill("#orderedBy", "小明")
+        page.fill("#drinker", "小明")
         page.screenshot(path=f"{SHOTS}/a1-form-390.png", full_page=True)
         page.click("#submitBtn")
         wait_msg(page, "送出了")
@@ -111,30 +108,27 @@ def main():
         mine = page.inner_text("#mineList")
         check("A1", "我的單出現這一筆", "波霸奶茶・大杯・微糖・少冰 × 1" in mine, mine)
         check("A1", "合計出現這一筆", any("波霸奶茶・大杯・微糖・少冰" in l and "× 1" in l for l in lines(page)), lines(page))
-        check("A1", "送出後清空飲料、保留名字", page.locator("#pickedBar").is_hidden() and page.input_value("#orderedBy") == "小明"
-              and page.input_value("#drinker") == "小明")
+        check("A1", "上面沒有名字欄", page.locator("#orderedBy").count() == 0)
+        check("A1", "送出後清空飲料和名字", page.locator("#pickedBar").is_hidden() and page.input_value("#drinker") == "")
         # 再點同款兩杯 → 合併成 × 3
         time.sleep(3.2)
-        order(page, "波霸奶茶", "大杯", "微糖", "少冰", qty=2)
+        order(page, "波霸奶茶", "大杯", "微糖", "少冰", who="小明", qty=2)
         wait_msg(page, "送出了")
         page.wait_for_function("() => document.getElementById('sumList').innerText.includes('× 3')")
         check("A2", "畫面上同款合併 × 3", any("× 3" in l for l in lines(page)), lines(page))
 
-        # ---------- A15 幫別人點 ----------
+        # ---------- A15 每一杯都要有名字 ----------
         time.sleep(3.2)
-        order(page, "四季春青茶", "中杯", "無糖", "去冰", drinker="小華")
+        order(page, "四季春青茶", "中杯", "無糖", "去冰", who="小華")
         wait_msg(page, "送出了")
-        page.wait_for_function("() => document.getElementById('mineList').innerText.includes('幫小華點')")
-        check("A15", "我的單標「幫小華點」", "幫小華點" in page.inner_text("#mineList"))
+        page.wait_for_function("() => document.getElementById('mineList').innerText.includes('四季春')")
+        check("A15", "我的單寫這杯是小華的", "小華" in page.locator("#mineList li", has_text="四季春").inner_text())
         page.click("#peopleSummary")
         people = page.inner_text("#peopleList")
-        check("A15", "依人明細算在小華、註明小明幫點", "小華" in people and "（小明幫點）" in people and "$30" in people, people)
-        check("A15", "送出後喝的人改回自己", page.input_value("#drinker") == "小明")
-        page.fill("#drinker", "")
-        order(page, "奶綠", "中杯", "半糖", "少冰")
-        wait_msg(page, "還沒填喝的人")
-        check("A15", "喝的人空白不能送出", "還沒填喝的人" in page.inner_text("#formMsg"))
-        page.fill("#drinker", "小明")
+        check("A15", "依人明細算在小華", "小華" in people and "$30" in people and "幫點" not in people, people)
+        order(page, "奶綠", "中杯", "半糖", "少冰", who="")
+        wait_msg(page, "還沒填這杯是誰的")
+        check("A15", "名字空白不能送出", "還沒填這杯是誰的" in page.inner_text("#formMsg"))
         page.click("#changeDrink")
 
         # ---------- A3 總數 ----------
@@ -184,7 +178,7 @@ def main():
         # ---------- A8 XSS ----------
         time.sleep(3.2)
         xss = "<svg onload=alert()>"
-        order(page, "奶茶", "中杯", "全糖", "全冰", drinker=xss)
+        order(page, "奶茶", "中杯", "全糖", "全冰", who=xss)
         wait_msg(page, "送出了")
         time.sleep(0.5)
         page.click("#refreshBtn")
@@ -218,11 +212,7 @@ def main():
         ctx, page = new_page(browser)
         page.goto(BASE + "?mock=1&reset=1&delay=50")
         wait_ready(page)
-        page.fill("#orderedBy", "")
-        page.fill("#drinker", "")
         steps = []
-        page.click("#submitBtn"); steps.append(page.inner_text("#formMsg"))
-        page.fill("#orderedBy", "小明"); page.fill("#drinker", "小明")
         page.click("#submitBtn"); steps.append(page.inner_text("#formMsg"))
         page.locator("#drinkGrid .drink").first.click()
         page.click("#submitBtn"); steps.append(page.inner_text("#formMsg"))
@@ -230,8 +220,10 @@ def main():
         page.click("#submitBtn"); steps.append(page.inner_text("#formMsg"))
         page.locator("#sugarChips .chip").first.click()
         page.click("#submitBtn"); steps.append(page.inner_text("#formMsg"))
+        page.locator("#iceChips .chip").first.click()
+        page.click("#submitBtn"); steps.append(page.inner_text("#formMsg"))
         check("A4", "沒選完不能送出，提示白話",
-              steps == ["還沒填你的名字", "還沒選飲料", "還沒選尺寸", "還沒選糖度", "還沒選冰塊"] and page.locator("#sumEmpty").is_visible(), steps)
+              steps == ["還沒選飲料", "還沒選尺寸", "還沒選糖度", "還沒選冰塊", "還沒填這杯是誰的"] and page.locator("#sumEmpty").is_visible(), steps)
         page.screenshot(path=f"{SHOTS}/a4-missing-390.png", full_page=False)
         # 限冷品項沒有溫熱
         page.click("#changeDrink")
@@ -249,7 +241,7 @@ def main():
         ctx, page = new_page(browser)
         page.goto(BASE + "?mock=1&reset=1&delay=50&fail=submit")
         wait_ready(page)
-        order(page, "紅茶拿鐵", "大杯", "半糖", "去冰", name="小明", drinker="小明")
+        order(page, "紅茶拿鐵", "大杯", "半糖", "去冰", who="小明")
         wait_msg(page, "沒送出去")
         kept = page.locator("#pickedName").inner_text() == "紅茶拿鐵" and page.locator("#sugarChips .chip[aria-pressed=true]").inner_text().startswith("半糖")
         check("A12", "送出失敗顯示「沒送出去，再按一次」且保留內容", "沒送出去，再按一次" in page.inner_text("#formMsg") and kept)
@@ -319,7 +311,7 @@ def main():
         wait_ready(page)
         check("A13", "網址列拿掉 ?api=，存進 localStorage", "api=" not in page.url and page.evaluate("localStorage.getItem('drinkOrder.api')") == json.dumps(api), page.url)
         check("A13", "用 text/plain 送 POST", (seen["ct"] or "").startswith("text/plain"), seen["ct"])
-        order(page, "測試紅茶", "中杯", "微糖", "少冰", name="小明", drinker="小明")
+        order(page, "測試紅茶", "中杯", "微糖", "少冰", who="小明")
         wait_msg(page, "送出了")
         add = [b for b in seen["bodies"] if b.get("action") == "add"]
         check("A13", "送出的單不帶價錢、帶修改碼", add and "unitPrice" not in add[0]["order"] and len(add[0]["token"]) >= 16, add)
