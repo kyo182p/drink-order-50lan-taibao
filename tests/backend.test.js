@@ -34,7 +34,7 @@ test('setup 建好四個工作表並放入 50嵐 菜單', () => {
   for (const n of ['菜單', '設定', '輪次', '訂單']) assert.ok(gas.__book.getSheetByName(n));
   const r = post({ action: 'load' });
   assert.equal(r.ok, true);
-  assert.equal(r.settings.storeName, '50嵐 嘉義太保店');
+  assert.equal(r.settings.storeName, '50嵐 嘉義朴子店');
   assert.ok(r.menu.length >= 60);
   assert.equal(r.round.status, '開放');
 });

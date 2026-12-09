@@ -1,4 +1,4 @@
-# 〔新版後可刪〕BUILD_REPORT：團購點飲料 50嵐 嘉義太保店（第一版＋12/9 修改）
+# 〔新版後可刪〕BUILD_REPORT：團購點飲料 50嵐 嘉義朴子店（第一版＋12/9 修改）
 
 2026-12-09
 
@@ -72,4 +72,4 @@ GitHub repo 和 PR 還沒建：這次的 GitHub 權杖無效，程式碼先用�
 
 ## 下一步
 
-建空的 GitHub repo `kyo182p/drink-order-50lan-taibao`（公開），我把程式推到 build 分支並開草稿 PR。
+建空的 GitHub repo `kyo182p/drink-order-50lan-puzi`（公開），我把程式推到 build 分支並開草稿 PR。
