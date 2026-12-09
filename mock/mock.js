@@ -5,11 +5,11 @@
  *   demo=1      重來時放幾筆示範訂單
  *   fail=load|submit|all  模擬後端連不到
  *   delay=毫秒  模擬網路延遲（預設 250）
- * 假後端的管理碼是 0000。 */
+ * 假後端的管理碼是 0000，統計密碼是 demo。 */
 (function () {
   'use strict';
   var params = new URLSearchParams(location.search);
-  var DB_KEY = 'drinkOrderMock.db';
+  var DB_KEY = 'drinkOrderMock.db.v2';
   var delay = Number(params.get('delay') || 250);
   var fail = params.get('fail') || '';
 
@@ -31,7 +31,7 @@
     .then(function (res) {
       var src = res[2];
       var gas = window.FakeGas.createGas({
-        props: { ADMIN_CODE: '0000' },
+        props: { ADMIN_CODE: '0000', STATS_CODE: 'demo' },
         persist: {
           load: function () { try { return JSON.parse(localStorage.getItem(DB_KEY) || 'null'); } catch (e) { return null; } },
           save: function (d) { try { localStorage.setItem(DB_KEY, JSON.stringify(d)); } catch (e) { /* 忽略 */ } }

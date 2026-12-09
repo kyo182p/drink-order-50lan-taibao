@@ -1,7 +1,7 @@
 /**
  * 團購點飲料：後端（Google Apps Script）
  * 資料存在綁定的 Google 試算表，四個工作表：菜單、設定、輪次、訂單。
- * 管理碼存在「專案設定 → 指令碼屬性」的 ADMIN_CODE，不寫在程式裡。
+ * 管理碼存在「專案設定 → 指令碼屬性」的 ADMIN_CODE，統計密碼存在 STATS_CODE，都不寫在程式裡。
  */
 
 var SHEET = { menu: '菜單', settings: '設定', rounds: '輪次', orders: '訂單' };
@@ -9,8 +9,11 @@ var HEADERS = {
   menu: ['品項ID', '分類', '品名', '中杯價', '大杯價', '可選糖度', '可選冰塊', '可加料', '上架', '排序'],
   settings: ['鍵', '值'],
   rounds: ['輪次ID', '店名', '開單時間', '截止時間', '狀態'],
-  orders: ['訂單ID', '輪次ID', '時間', '喝的人', '點單人', '品項ID', '品名', '尺寸', '糖度', '冰塊', '加料', '杯數', '單價', '備註', '修改碼雜湊', '狀態']
+  orders: ['訂單ID', '日期', '輪次ID', '時間', '喝的人', '點單人', '品項ID', '品名', '尺寸', '糖度', '冰塊', '加料', '杯數', '單價', '備註', '修改碼雜湊', '狀態']
 };
+var TZ = 'Asia/Taipei';
+var OC = {};
+HEADERS.orders.forEach(function (h, i) { OC[h] = i; });
 var SIZES = ['中杯', '大杯'];
 var RATE_LIMIT_SEC = 3;
 
@@ -43,7 +46,8 @@ function doPost(e) {
 
 function handle_(req) {
   switch (req.action) {
-    case 'load': return load_();
+    case 'load': return load_(req);
+    case 'stats': return stats_(req);
     case 'add': return withLock_(function () { return add_(req); });
     case 'edit': return withLock_(function () { return edit_(req); });
     case 'remove': return withLock_(function () { return remove_(req); });
@@ -56,14 +60,43 @@ function handle_(req) {
 
 /* ---------- 動作 ---------- */
 
-function load_() {
+/** 一般使用者：菜單、設定、目前輪次，和「自己這台裝置」這一輪的單。別人的單要用統計密碼看。 */
+function load_(req) {
   var settings = readSettings_();
   var menu = readMenu_(settings);
   var round = currentRound_();
-  var orders = round ? readOrders_().filter(function (o) {
-    return o.roundId === round.id && o.status === '有效';
-  }).map(publicOrder_) : [];
-  return { ok: true, settings: settings, menu: menu, round: round, orders: orders, serverTime: new Date().toISOString() };
+  var token = String(req.token || '');
+  var mine = [];
+  if (round && /^[A-Za-z0-9_-]{16,100}$/.test(token)) {
+    var hash = sha256_(token);
+    mine = readOrders_().filter(function (o) {
+      return o.roundId === round.id && o.status === '有效' && o.hash === hash;
+    }).map(publicOrder_);
+  }
+  return { ok: true, settings: settings, menu: menu, round: round, orders: mine, today: dateKey_(new Date()), serverTime: new Date().toISOString() };
+}
+
+/** 統計：要統計密碼（不分大小寫）。回傳有單的日期清單，和指定日期的全部有效訂單。 */
+function stats_(req) {
+  requireStatsPass_(req.pass);
+  var all = readOrders_().filter(function (o) { return o.status === '有效'; });
+  var counts = {};
+  all.forEach(function (o) { counts[o.date] = (counts[o.date] || 0) + o.qty; });
+  var dates = Object.keys(counts).sort().reverse().slice(0, 120).map(function (d) { return { date: d, qty: counts[d] }; });
+  var today = dateKey_(new Date());
+  var date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : (counts[today] ? today : (dates[0] ? dates[0].date : today));
+  var orders = all.filter(function (o) { return o.date === date; });
+  var roundIds = {};
+  orders.forEach(function (o) { roundIds[o.roundId] = true; });
+  // 這天開的輪次（就算還沒人點）＋這天的單用到的輪次，照開單時間排
+  var rounds = readRounds_().filter(function (r) {
+    return roundIds[r.id] || (r.openedAt && dateKey_(new Date(r.openedAt)) === date);
+  });
+  var settings = readSettings_();
+  return {
+    ok: true, date: date, today: today, dates: dates, rounds: rounds,
+    orders: orders.map(publicOrder_), settings: settings, menu: readMenu_(settings)
+  };
 }
 
 function add_(req) {
@@ -75,9 +108,13 @@ function add_(req) {
   var o = validateOrder_(req.order, menu, settings);
   rateLimit_(hash);
   var id = 'O' + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
-  var row = [id, round.id, new Date(), o.drinker, o.orderedBy, o.itemId, o.name, o.size, o.sugar, o.ice,
-    o.toppings.join('+'), o.qty, o.unitPrice, o.note, hash, '有效'];
-  sheet_('orders').appendRow(row.map(safeCell_));
+  var now = new Date();
+  var rec = {
+    '訂單ID': id, '日期': dateKey_(now), '輪次ID': round.id, '時間': now, '喝的人': o.drinker, '點單人': o.orderedBy,
+    '品項ID': o.itemId, '品名': o.name, '尺寸': o.size, '糖度': o.sugar, '冰塊': o.ice, '加料': o.toppings.join('+'),
+    '杯數': o.qty, '單價': o.unitPrice, '備註': o.note, '修改碼雜湊': hash, '狀態': '有效'
+  };
+  sheet_('orders').appendRow(HEADERS.orders.map(function (h) { return safeCell_(rec[h]); }));
   return { ok: true, orderId: id, unitPrice: o.unitPrice };
 }
 
@@ -91,7 +128,7 @@ function edit_(req) {
   var o = validateOrder_(req.order, menu, settings);
   var values = [o.drinker, o.orderedBy, o.itemId, o.name, o.size, o.sugar, o.ice,
     o.toppings.join('+'), o.qty, o.unitPrice, o.note].map(safeCell_);
-  sheet_('orders').getRange(found.rowIndex, 4, 1, values.length).setValues([values]);
+  sheet_('orders').getRange(found.rowIndex, OC['喝的人'] + 1, 1, values.length).setValues([values]);
   return { ok: true, orderId: req.orderId, unitPrice: o.unitPrice };
 }
 
@@ -122,7 +159,7 @@ function openRound_(req) {
     deadline = d;
   }
   var settings = readSettings_();
-  var id = 'R' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyyMMdd-HHmmss');
+  var id = 'R' + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 4);
   sh.appendRow([id, settings.storeName, new Date(), deadline, '開放'].map(safeCell_));
   return { ok: true, roundId: id };
 }
@@ -273,21 +310,34 @@ function currentRound_() {
 function readOrders_() {
   var rows = sheet_('orders').getDataRange().getValues().slice(1);
   return rows.map(function (r, i) {
+    var c = function (h) { return r[OC[h]]; };
+    var time = c('時間');
+    var date = c('日期');
+    if (date instanceof Date) date = dateKey_(date);
+    date = String(date || '');
+    if (!date && time) date = dateKey_(time instanceof Date ? time : new Date(time));
     return {
       rowIndex: i + 2,
-      id: String(r[0]), roundId: String(r[1]), time: toIso_(r[2]),
-      drinker: String(r[3]), orderedBy: String(r[4]), itemId: String(r[5]), name: String(r[6]),
-      size: String(r[7]), sugar: String(r[8]), ice: String(r[9]),
-      toppings: String(r[10] || '').split('+').filter(String),
-      qty: Number(r[11]) || 0, unitPrice: Number(r[12]) || 0, note: String(r[13] || ''),
-      hash: String(r[14]), status: String(r[15])
+      id: String(c('訂單ID')), date: date, roundId: String(c('輪次ID')), time: toIso_(time),
+      drinker: String(c('喝的人')), orderedBy: String(c('點單人')), itemId: String(c('品項ID')), name: String(c('品名')),
+      size: String(c('尺寸')), sugar: String(c('糖度')), ice: String(c('冰塊')),
+      toppings: String(c('加料') || '').split('+').filter(String),
+      qty: Number(c('杯數')) || 0, unitPrice: Number(c('單價')) || 0, note: String(c('備註') || ''),
+      hash: String(c('修改碼雜湊')), status: String(c('狀態'))
     };
+  }).filter(function (o) { return o.id !== ''; });
+}
+
+function readRounds_() {
+  var rows = sheet_('rounds').getDataRange().getValues().slice(1);
+  return rows.filter(function (r) { return String(r[0]) !== ''; }).map(function (r) {
+    return { id: String(r[0]), openedAt: toIso_(r[2]), deadline: r[3] ? toIso_(r[3]) : null, status: String(r[4]) };
   });
 }
 
 function publicOrder_(o) {
   return {
-    id: o.id, roundId: o.roundId, time: o.time, drinker: o.drinker, orderedBy: o.orderedBy,
+    id: o.id, date: o.date, roundId: o.roundId, time: o.time, drinker: o.drinker, orderedBy: o.orderedBy,
     itemId: o.itemId, name: o.name, size: o.size, sugar: o.sugar, ice: o.ice, toppings: o.toppings,
     qty: o.qty, unitPrice: o.unitPrice, note: o.note, status: o.status
   };
@@ -326,6 +376,13 @@ function requireAdmin_(code) {
   if (!checkAdmin_(code)) fail_('管理碼不對');
 }
 
+function requireStatsPass_(pass) {
+  var real = PropertiesService.getScriptProperties().getProperty('STATS_CODE');
+  if (!real) fail_('還沒設定統計密碼（指令碼屬性 STATS_CODE）');
+  var a = String(pass || '').trim().toLowerCase();
+  if (!a || sha256_(a) !== sha256_(String(real).trim().toLowerCase())) fail_('密碼不對');
+}
+
 function requireOpenRound_(isAdmin) {
   var round = currentRound_();
   if (!round) fail_('還沒開單');
@@ -359,6 +416,10 @@ function sha256_(s) {
   var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8);
   return bytes.map(function (b) { return ((b + 256) % 256).toString(16); })
     .map(function (h) { return h.length === 1 ? '0' + h : h; }).join('');
+}
+
+function dateKey_(d) {
+  return Utilities.formatDate(d, TZ, 'yyyy-MM-dd');
 }
 
 function toIso_(v) {
@@ -398,8 +459,10 @@ function setup() {
     settings.getRange(2, 1, SEED_SETTINGS.length, 2).setValues(SEED_SETTINGS);
   }
   // 訂單表的時間、輪次表的時間欄設成文字以外的日期格式
-  ss.getSheetByName(SHEET.orders).getRange('C:C').setNumberFormat('yyyy/MM/dd HH:mm:ss');
+  ss.getSheetByName(SHEET.orders).getRange('B:B').setNumberFormat('@');
+  ss.getSheetByName(SHEET.orders).getRange('D:D').setNumberFormat('yyyy/MM/dd HH:mm:ss');
   ss.getSheetByName(SHEET.rounds).getRange('C:D').setNumberFormat('yyyy/MM/dd HH:mm');
-  var hasCode = !!PropertiesService.getScriptProperties().getProperty('ADMIN_CODE');
-  console.log('setup 完成。' + (hasCode ? '管理碼已設定。' : '請到「專案設定 → 指令碼屬性」新增 ADMIN_CODE。'));
+  var props = PropertiesService.getScriptProperties();
+  var missing = ['ADMIN_CODE', 'STATS_CODE'].filter(function (k) { return !props.getProperty(k); });
+  console.log('setup 完成。' + (missing.length ? '請到「專案設定 → 指令碼屬性」新增：' + missing.join('、') : '管理碼、統計密碼都已設定。'));
 }

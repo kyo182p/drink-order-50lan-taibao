@@ -67,6 +67,14 @@ def order(page, drink, size, sugar, ice, who="", tops=(), qty=1):
     page.click("#submitBtn")
 
 
+def unlock(page, pw="demo"):
+    page.click("#statsOpen")
+    if page.locator("#statsPassBox").is_visible():
+        page.fill("#statsPass", pw)
+        page.click("#statsGo")
+    page.wait_for_selector("#statsBody:not([hidden])", timeout=8000)
+
+
 def wait_msg(page, text, timeout=8000):
     page.wait_for_function("t => document.getElementById('formMsg').textContent.includes(t)", arg=text, timeout=timeout)
 
@@ -88,7 +96,18 @@ def main():
         page.screenshot(path=f"{SHOTS}/a12-loading.png")
         wait_ready(page)
         # ---------- A12 沒人點 ----------
+        check("統計", "沒輸入密碼看不到統計", page.locator("#statsBody").is_hidden() and page.locator("#statsOpen").is_visible())
+        page.click("#statsOpen")
+        page.fill("#statsPass", "dem")
+        page.click("#statsGo")
+        page.wait_for_function("() => document.getElementById('statsMsg').textContent.includes('密碼不對')")
+        check("統計", "密碼錯顯示「密碼不對」", page.locator("#statsBody").is_hidden())
+        page.fill("#statsPass", "dEMo")
+        page.click("#statsGo")
+        page.wait_for_selector("#statsBody:not([hidden])")
+        check("統計", "密碼不分大小寫（dEMo）", True)
         check("A12", "還沒人點的畫面", page.locator("#sumEmpty").is_visible() and "當第一個吧" in page.inner_text("#sumEmpty"))
+        page.screenshot(path=f"{SHOTS}/stats-empty-390.png", full_page=True)
         ctx.close()
 
         # ---------- A1 點一杯 ----------
@@ -105,6 +124,8 @@ def main():
         page.click("#submitBtn")
         wait_msg(page, "送出了")
         page.wait_for_selector("#mineCard:not([hidden])")
+        unlock(page)
+        page.wait_for_function("() => document.getElementById('sumList').children.length > 0")
         mine = page.inner_text("#mineList")
         check("A1", "我的單出現這一筆", "波霸奶茶・大杯・微糖・少冰 × 1" in mine, mine)
         check("A1", "合計出現這一筆", any("波霸奶茶・大杯・微糖・少冰" in l and "× 1" in l for l in lines(page)), lines(page))
@@ -123,7 +144,7 @@ def main():
         wait_msg(page, "送出了")
         page.wait_for_function("() => document.getElementById('mineList').innerText.includes('四季春')")
         check("A15", "我的單寫這杯是小華的", "小華" in page.locator("#mineList li", has_text="四季春").inner_text())
-        page.click("#peopleSummary")
+        page.wait_for_function("() => document.getElementById('peopleList').innerText.includes('小華')")
         people = page.inner_text("#peopleList")
         check("A15", "依人明細算在小華", "小華" in people and "$30" in people and "幫點" not in people, people)
         order(page, "奶綠", "中杯", "半糖", "少冰", who="")
@@ -155,12 +176,16 @@ def main():
         page.screenshot(path=f"{SHOTS}/a7-summary-390.png", full_page=True)
 
         # ---------- A5 換一個瀏覽器 ----------
-        db = page.evaluate("localStorage.getItem('drinkOrderMock.db')")
-        ctx2, page2 = new_page(browser, extra=f"if(!sessionStorage.getItem('x')){{localStorage.setItem('drinkOrderMock.db', {json.dumps(db)});sessionStorage.setItem('x','1')}}")
+        db = page.evaluate("localStorage.getItem('drinkOrderMock.db.v2')")
+        ctx2, page2 = new_page(browser, extra=f"if(!sessionStorage.getItem('x')){{localStorage.setItem('drinkOrderMock.db.v2', {json.dumps(db)});sessionStorage.setItem('x','1')}}")
         page2.goto(BASE + "?mock=1&delay=50")
         wait_ready(page2)
+        time.sleep(0.5)
+        body = page2.inner_text("body")
+        check("統計", "沒密碼看不到別人的名字", "小華" not in body and page2.locator("#statsBody").is_hidden())
+        unlock(page2, "DEMO")
         page2.wait_for_function("() => document.getElementById('sumList').children.length > 0")
-        check("A5", "另一個瀏覽器看得到合計", len(lines(page2)) >= 2)
+        check("A5", "另一個瀏覽器輸入密碼後看得到統計", len(lines(page2)) >= 2)
         check("A5", "另一個瀏覽器沒有改／刪按鈕", page2.locator("#mineCard").is_hidden() and page2.locator("#mineList button").count() == 0)
         oid = page.evaluate("JSON.parse(localStorage.getItem('drinkOrderMock.mine'))[0]")
         r = page2.evaluate("id => MockBackend.call({action:'remove', orderId:id, token: JSON.parse(localStorage.getItem('drinkOrderMock.token'))})", oid)
@@ -205,7 +230,36 @@ def main():
         page.screenshot(path=f"{SHOTS}/a12-closed-390.png", full_page=True)
         page.click("#openRound")
         page.wait_for_function("() => document.getElementById('statusPill').textContent === '開放中'")
-        check("管理", "開新一輪後合計歸零", page.locator("#sumEmpty").is_visible())
+        unlock(page)
+        page.wait_for_selector("#statsRoundBox:not([hidden])")
+        n_opts = page.locator("#statsRound option").count()
+        check("管理", "開新一輪後，統計預設看新的這一輪（空的），可以選輪次", n_opts == 3 and page.locator("#sumEmpty").is_visible(), n_opts)
+        page.select_option("#statsRound", index=0)
+        check("統計", "選全天看得到今天所有輪次", page.locator("#sumList li").count() >= 2)
+        ctx.close()
+
+        # ---------- 統計分日期 ----------
+        ctx, page = new_page(browser)
+        page.goto(BASE + "?mock=1&reset=1&demo=1&delay=50")
+        wait_ready(page)
+        # 把示範訂單裡「小美」那筆改成上一次（12/01）
+        page.evaluate("""() => { const db = JSON.parse(localStorage.getItem('drinkOrderMock.db.v2'));
+          db['訂單'].forEach(r => { if (r[4] === '小美') r[1] = '2026-12-01'; });
+          localStorage.setItem('drinkOrderMock.db.v2', JSON.stringify(db)); }""")
+        page.goto(BASE + "?mock=1&delay=50")
+        wait_ready(page)
+        unlock(page)
+        opts = page.locator("#statsDate option").all_inner_texts()
+        check("統計", "日期清單有今天和 12/1", len(opts) == 2 and "今天" in opts[0] and opts[1].startswith("12/1・1 杯"), opts)
+        today_lines = lines(page)
+        page.select_option("#statsDate", "2026-12-01")
+        page.wait_for_function("() => document.getElementById('sumList').innerText.includes('紅茶拿鐵')")
+        old_lines = lines(page)
+        people = page.inner_text("#peopleList")
+        check("統計", "選 12/1 只看到那天的項目統計和明細",
+              len(old_lines) == 1 and "紅茶拿鐵・大杯・半糖・少冰・加珍珠" in old_lines[0] and "小美" in people and "小明" not in people, (old_lines, people))
+        check("統計", "今天的統計：波霸奶茶・大杯・微糖・少冰 × 2", any("波霸奶茶・大杯・微糖・少冰" in l and "× 2" in l for l in today_lines), today_lines)
+        page.screenshot(path=f"{SHOTS}/stats-date-390.png", full_page=True)
         ctx.close()
 
         # ---------- A4 必填提示 ----------
@@ -223,7 +277,7 @@ def main():
         page.locator("#iceChips .chip").first.click()
         page.click("#submitBtn"); steps.append(page.inner_text("#formMsg"))
         check("A4", "沒選完不能送出，提示白話",
-              steps == ["還沒選飲料", "還沒選尺寸", "還沒選糖度", "還沒選冰塊", "還沒填這杯是誰的"] and page.locator("#sumEmpty").is_visible(), steps)
+              steps == ["還沒選飲料", "還沒選尺寸", "還沒選糖度", "還沒選冰塊", "還沒填這杯是誰的"], steps)
         page.screenshot(path=f"{SHOTS}/a4-missing-390.png", full_page=False)
         # 限冷品項沒有溫熱
         page.click("#changeDrink")
@@ -277,7 +331,7 @@ def main():
             page.fill("#adminCode", "0000"); page.click("#adminLogin")
             page.wait_for_selector("#adminTools:not([hidden])")
             page.locator("#drinkGrid .drink").first.click()
-            page.click("#peopleSummary")
+            unlock(page)
             time.sleep(0.3)
             sw = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
             small = page.evaluate("""() => [...document.querySelectorAll('button, input, summary, .chip')]
