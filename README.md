@@ -33,3 +33,11 @@
 - 每台裝置有一組修改碼（存在瀏覽器），後端只存雜湊；沒有修改碼改不到別人的單。
 - 寫入試算表前防公式注入，寫入用 LockService。
 - 網頁所有文字都用 textContent 顯示。
+
+## 做別家店
+
+一家店一個 repo、一份試算表、一個 Apps Script，彼此不影響。
+
+- repo 命名：`drink-order-<品牌>-<分店>`，例如這家是 `drink-order-50lan-taibao`。
+- 複製這個 repo → 改 `tools/menu_source.py` 的店名和菜單 → 執行 `python3 tools/gen_menu.py` → 照 `apps-script/README.md` 部署。
+- 配色在 `index.html` 最上面的 `:root` 變數，換成那家店的顏色。
