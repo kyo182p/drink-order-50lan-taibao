@@ -41,6 +41,6 @@
 
 一家店一個 repo、一份試算表、一個 Apps Script，彼此不影響。
 
-- repo 命名：`drink-order-<品牌>-<分店>`，例如這家是 `drink-order-50lan-puzi`。
+- repo 命名：`drink-order-<品牌>-<分店>`。這家的 repo 叫 `drink-order-50lan-taibao`，但實際的店是嘉義朴子店。網址已經發出去了，所以 repo 不改名。
 - 複製這個 repo → 改 `tools/menu_source.py` 的店名和菜單 → 執行 `python3 tools/gen_menu.py` → 照 `apps-script/README.md` 部署。
 - 配色在 `index.html` 最上面的 `:root` 變數，換成那家店的顏色。
