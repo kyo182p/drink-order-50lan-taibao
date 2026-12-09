@@ -170,9 +170,13 @@
           r = (r + '00000000000000000000000000000000').slice(0, 32);
           return r.slice(0, 8) + '-' + r.slice(8, 12) + '-' + r.slice(12, 16) + '-' + r.slice(16, 20) + '-' + r.slice(20, 32);
         },
-        formatDate: function (d) {
+        formatDate: function (d, tz, fmt) {
+          // 只支援 Code.gs 用到的格式；Asia/Taipei 固定 UTC+8
+          var shift = tz === 'Asia/Taipei' ? 8 * 3600 * 1000 : 0;
+          var t = new Date(d.getTime() + shift);
           var p = function (n) { return String(n).padStart(2, '0'); };
-          return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + p(uuidN++ % 100);
+          return fmt.replace('yyyy', t.getUTCFullYear()).replace('MM', p(t.getUTCMonth() + 1)).replace('dd', p(t.getUTCDate()))
+            .replace('HH', p(t.getUTCHours())).replace('mm', p(t.getUTCMinutes())).replace('ss', p(t.getUTCSeconds()));
         }
       },
       ContentService: {

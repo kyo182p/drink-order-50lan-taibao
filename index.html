@@ -137,6 +137,9 @@
   .person li .btn { margin-left: 6px; }
 
   .admin { border: 2px dashed var(--navy); }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  select { width: 100%; min-height: 46px; padding: 8px 10px; border: 1.5px solid #B8C2D3; border-radius: 10px; background: #fff; font-weight: 700; color: var(--navy-deep); }
+  .sub-title { margin: 18px 0 6px; font-size: 16px; font-weight: 900; color: var(--navy-deep); }
   .muted { color: var(--muted); }
   .loading { padding: 30px 0; text-align: center; color: var(--muted); font-weight: 700; }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--navy-deep); color: #fff; padding: 12px 18px; border-radius: 12px; font-weight: 700; z-index: 9; max-width: calc(100% - 28px); }
@@ -241,19 +244,48 @@
   </section>
 
   <section id="sumCard" class="card" hidden>
-    <h2 class="sec-title">合計 <small id="sumUpdated"></small>
-      <button id="refreshBtn" class="btn small right" type="button">重新整理</button>
-    </h2>
-    <ul id="sumList" class="list"></ul>
-    <div id="sumEmpty" class="empty" hidden>還沒有人點，當第一個吧</div>
-    <div id="totals" class="totals" hidden>
-      <span id="totalQty"></span><span id="totalAmount"></span>
-      <button id="copyBtn" class="btn small" type="button">複製合計</button>
+    <h2 class="sec-title">統計 <small>每天的品項統計、每個人的明細</small></h2>
+    <div id="statsLock">
+      <button id="statsOpen" class="btn primary" type="button">看統計</button>
+      <div id="statsPassBox" hidden>
+        <label class="field" for="statsPass">統計密碼</label>
+        <div class="actions" style="margin-top:0">
+          <input id="statsPass" type="password" autocomplete="off" style="flex:1 1 160px">
+          <button id="statsGo" class="btn small" type="button">確認</button>
+        </div>
+      </div>
+      <p id="statsMsg" class="msg err" role="alert"></p>
     </div>
-    <details id="peopleBox" class="people" hidden>
-      <summary id="peopleSummary">依喝的人明細</summary>
-      <div id="peopleList"></div>
-    </details>
+    <div id="statsBody" hidden>
+      <div class="controls">
+        <div class="ctl">
+          <label class="field" for="statsDate">日期</label>
+          <select id="statsDate"></select>
+        </div>
+        <div class="ctl" id="statsRoundBox" hidden>
+          <label class="field" for="statsRound">輪次</label>
+          <select id="statsRound"></select>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="refreshBtn" class="btn small" type="button">重新整理</button>
+        <button id="statsClose" class="btn small" type="button">收起</button>
+        <span id="sumUpdated" class="hint" style="align-self:center"></span>
+      </div>
+
+      <h3 class="sub-title">項目統計</h3>
+      <ul id="sumList" class="list"></ul>
+      <div id="sumEmpty" class="empty" hidden>還沒有人點，當第一個吧</div>
+      <div id="totals" class="totals" hidden>
+        <span id="totalQty"></span><span id="totalAmount"></span>
+        <button id="copyBtn" class="btn small" type="button">複製統計</button>
+      </div>
+
+      <details id="peopleBox" class="people" open hidden>
+        <summary id="peopleSummary">每個人的明細</summary>
+        <div id="peopleList"></div>
+      </details>
+    </div>
   </section>
 
   <footer>團購點單小工具，不是 50嵐 官方網站。價錢以店家為準。</footer>
@@ -357,6 +389,11 @@
     submitting: false,
     lastLoad: null,
     admin: location.hash === '#admin',
+    stats: null,
+    statsPass: session.get('stats'),
+    statsOpen: false,
+    statsDate: null,
+    statsRound: 'auto',
     adminCode: session.get('admin')
   };
   function blankSel() { return { itemId: null, size: null, sugar: null, ice: null, toppings: [], qty: 1, note: '' }; }
@@ -371,7 +408,7 @@
 
   /* ---------- 載入 ---------- */
   function load(silent) {
-    return call('load').then(function (r) {
+    return call('load', { token: token }).then(function (r) {
       S.data = r;
       S.lastLoad = new Date();
       var firstActive = r.menu.filter(function (m) { return m.active; })[0];
@@ -435,7 +472,7 @@
     renderPicker();
     renderOptions();
     renderMine();
-    renderSummary();
+    renderStats();
     renderAdmin();
     renderNames();
   }
@@ -444,10 +481,9 @@
     var dl = $('nameList');
     clear(dl);
     var seen = {};
-    S.data.orders.forEach(function (o) {
-      [o.drinker, o.orderedBy].forEach(function (n) {
-        if (n && !seen[n]) { seen[n] = 1; dl.appendChild(h('option', { value: n })); }
-      });
+    S.data.orders.concat(S.stats ? S.stats.orders : []).forEach(function (o) {
+      var n = o.drinker;
+      if (n && !seen[n]) { seen[n] = 1; dl.appendChild(h('option', { value: n })); }
     });
   }
 
@@ -592,7 +628,7 @@
       call('remove', payload).then(function () {
         if (S.editing === o.id) cancelEdit();
         toast('刪掉了');
-        return load(true);
+        return refreshAll();
       }).catch(function (err) {
         b.disabled = false; b.classList.remove('confirm'); b.textContent = '刪';
         toast(err.net ? '沒刪成功，再按一次' : err.message);
@@ -601,30 +637,94 @@
     return b;
   }
 
-  function renderSummary() {
-    var d = S.data;
-    var sum = DrinkSummary.summarize(d.orders, d.menu, d.settings, { roundId: d.round ? d.round.id : null });
+  /* ---------- 統計（要密碼） ---------- */
+  function mdLabel(dateKey) {
+    var p = dateKey.split('-');
+    return Number(p[1]) + '/' + Number(p[2]);
+  }
+
+  function loadStats(date, silent) {
+    var pass = S.statsPass;
+    if (!pass) return Promise.resolve();
+    return call('stats', { pass: pass, date: date || '' }).then(function (r) {
+      S.stats = r;
+      S.statsDate = r.date;
+      // 看今天、而且今天開過不只一輪：預設看最新這一輪；其他情況看全天
+      if (S.statsRound === 'auto' || (S.statsRound !== 'all' && !r.rounds.some(function (x) { return x.id === S.statsRound; }))) {
+        S.statsRound = r.date === r.today && r.rounds.length > 1 ? r.rounds[r.rounds.length - 1].id : 'all';
+      }
+      S.statsAt = new Date();
+      S.statsOpen = true;
+      session.set('stats', pass);
+      $('statsMsg').textContent = '';
+      renderStats();
+      renderNames();
+    }).catch(function (err) {
+      if (err.net) {
+        if (silent) { $('sumUpdated').textContent = '更新失敗，稍後再試'; return; }
+        $('statsMsg').textContent = '連不到後端，再試一次';
+        return;
+      }
+      S.statsPass = ''; S.stats = null; S.statsOpen = false;
+      session.set('stats', '');
+      $('statsMsg').textContent = err.message;
+      renderStats();
+      $('statsPassBox').hidden = false;
+      $('statsOpen').hidden = true;
+      $('statsPass').focus();
+    });
+  }
+
+  function renderStats() {
+    var open = !!(S.statsOpen && S.stats);
+    $('statsBody').hidden = !open;
+    $('statsLock').hidden = open;
+    if (!open) return;
+    var r = S.stats;
+
+    var sel = $('statsDate'); clear(sel);
+    var dates = r.dates.slice();
+    if (!dates.some(function (d) { return d.date === r.today; })) dates.unshift({ date: r.today, qty: 0 });
+    if (!dates.some(function (d) { return d.date === r.date; })) dates.push({ date: r.date, qty: 0 });
+    dates.forEach(function (d) {
+      var label = mdLabel(d.date) + (d.date === r.today ? '（今天）' : '') + '・' + d.qty + ' 杯';
+      var o = h('option', { value: d.date, text: label });
+      if (d.date === r.date) o.selected = true;
+      sel.appendChild(o);
+    });
+
+    var rs = $('statsRound'); clear(rs);
+    $('statsRoundBox').hidden = r.rounds.length < 2;
+    rs.appendChild(h('option', { value: 'all', text: '全天' }));
+    r.rounds.forEach(function (x, i) {
+      var o = h('option', { value: x.id, text: '第 ' + (i + 1) + ' 輪（' + fmtTime(x.openedAt) + ' 開）' });
+      if (S.statsRound === x.id) o.selected = true;
+      rs.appendChild(o);
+    });
+
+    var orders = r.orders.filter(function (o) { return S.statsRound === 'all' || o.roundId === S.statsRound; });
+    var sum = DrinkSummary.summarize(orders, r.menu, r.settings);
     S.sum = sum;
     var ul = $('sumList'); clear(ul);
     sum.lines.forEach(function (l) {
       ul.appendChild(h('li', { class: 'line' }, [h('span', { class: 'what', text: l.label }), h('span', { class: 'q', text: '× ' + l.qty })]));
     });
     $('sumEmpty').hidden = sum.lines.length > 0;
+    $('sumEmpty').textContent = r.date === r.today ? '還沒有人點，當第一個吧' : '這天沒有訂單';
     $('totals').hidden = !sum.lines.length;
     $('totalQty').textContent = '共 ' + sum.totalQty + ' 杯';
     $('totalAmount').textContent = money(sum.totalAmount);
-    $('sumUpdated').textContent = S.lastLoad ? fmtTime(S.lastLoad.toISOString()) + ' 更新' : '';
+    $('sumUpdated').textContent = S.statsAt ? fmtTime(S.statsAt.toISOString()) + ' 更新' : '';
 
     $('peopleBox').hidden = !sum.people.length;
-    $('peopleSummary').textContent = '依喝的人明細（' + sum.people.length + ' 人）';
+    $('peopleSummary').textContent = '每個人的明細（' + sum.people.length + ' 人）';
     var box = $('peopleList'); clear(box);
     var adminOn = S.admin && S.adminOk;
     sum.people.forEach(function (p) {
       var items = p.items.map(function (it) {
-        var o = d.orders.filter(function (x) { return x.id === it.orderId; })[0];
+        var o = orders.filter(function (x) { return x.id === it.orderId; })[0];
         return h('li', null, [
           it.label + ' × ' + it.qty + '・' + money(it.amount),
-          it.orderedBy ? h('span', { class: 'who', text: '（' + it.orderedBy + '幫點）' }) : null,
           it.note ? h('span', { class: 'who', text: '・' + it.note }) : null,
           adminOn && o ? delButton(o, false, true) : null
         ]);
@@ -634,6 +734,12 @@
         h('ul', null, items)
       ]));
     });
+  }
+
+  function refreshAll() {
+    var jobs = [load(true)];
+    if (S.statsOpen) jobs.push(loadStats(S.statsDate, true));
+    return Promise.all(jobs);
   }
 
   /* ---------- 送出、修改 ---------- */
@@ -685,7 +791,7 @@
       $('cancelEdit').hidden = true;
       msg.className = 'msg ok';
       msg.textContent = wasEdit ? '改好了' : '送出了！要再點一杯就繼續選';
-      return load(true);
+      return refreshAll();
     }).catch(function (err) {
       msg.className = 'msg err';
       msg.textContent = err.net ? '沒送出去，再按一次' : err.message;
@@ -723,8 +829,7 @@
   /* ---------- 複製、提示 ---------- */
   function copySummary() {
     var d = S.data;
-    var today = new Date();
-    var title = d.settings.storeName + ' 團購 ' + (today.getMonth() + 1) + '/' + today.getDate();
+    var title = d.settings.storeName + ' 團購 ' + mdLabel(S.statsDate || S.stats.today);
     var text = DrinkSummary.formatCopyText(S.sum, title);
     var done = function () { toast('已複製，可以貼到 LINE'); };
     if (navigator.clipboard && window.isSecureContext) {
@@ -775,7 +880,7 @@
     m.className = 'msg'; m.textContent = '處理中…';
     return call(action, Object.assign({ adminCode: S.adminCode }, extra || {})).then(function () {
       m.className = 'msg ok'; m.textContent = action === 'openRound' ? '新的一輪開好了' : '已截止';
-      return load(true);
+      return refreshAll();
     }).catch(function (err) { m.className = 'msg err'; m.textContent = err.net ? '連不到後端' : err.message; });
   }
 
@@ -788,7 +893,29 @@
   $('submitBtn').addEventListener('click', submit);
   $('cancelEdit').addEventListener('click', cancelEdit);
   $('copyBtn').addEventListener('click', copySummary);
-  $('refreshBtn').addEventListener('click', function () { load(true).then(function () { toast('已更新'); }); });
+  $('refreshBtn').addEventListener('click', function () { refreshAll().then(function () { toast('已更新'); }); });
+  $('statsOpen').addEventListener('click', function () {
+    if (S.statsPass) { loadStats(S.statsDate); return; }
+    $('statsOpen').hidden = true;
+    $('statsPassBox').hidden = false;
+    $('statsPass').focus();
+  });
+  $('statsGo').addEventListener('click', function () {
+    var v = $('statsPass').value.trim();
+    if (!v) { $('statsMsg').textContent = '還沒輸入密碼'; return; }
+    S.statsPass = v;
+    $('statsPass').value = '';
+    loadStats(S.statsDate);
+  });
+  $('statsPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('statsGo').click(); });
+  $('statsDate').addEventListener('change', function (e) { S.statsRound = 'auto'; loadStats(e.target.value); });
+  $('statsRound').addEventListener('change', function (e) { S.statsRound = e.target.value; renderStats(); });
+  $('statsClose').addEventListener('click', function () {
+    S.statsOpen = false;
+    renderStats();
+    $('statsOpen').hidden = false;
+    $('statsPassBox').hidden = true;
+  });
   $('adminLogin').addEventListener('click', function () { var c = $('adminCode').value.trim(); if (c) adminLogin(c); });
   $('adminCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('adminLogin').click(); });
   $('adminLogout').addEventListener('click', function () { S.adminOk = false; S.adminCode = ''; session.set('admin', ''); $('adminMsg').textContent = ''; renderAll(); });
@@ -805,7 +932,7 @@
     if (S.admin && S.adminCode) adminLogin(S.adminCode);
     load().then(function () {
       var sec = (S.data && S.data.settings.refreshSec) || 20;
-      setInterval(function () { if (!S.submitting && document.visibilityState !== 'hidden') load(true); }, sec * 1000);
+      setInterval(function () { if (!S.submitting && document.visibilityState !== 'hidden') refreshAll(); }, sec * 1000);
     });
   }
   if (MOCK) {
