@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#F5C518">
-<title>50嵐 嘉義太保店・團購點單</title>
+<title>50嵐 嘉義朴子店・團購點單</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -80,10 +80,19 @@
 
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   @media (min-width: 560px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  .drink { text-align: left; min-height: 60px; padding: 9px 10px; border-radius: 12px; border: 1.5px solid #D5DCE8; background: #fff; display: flex; flex-direction: column; gap: 2px; }
+  .drink { position: relative; text-align: left; min-height: 60px; padding: 9px 10px; border-radius: 12px; border: 1.5px solid #D5DCE8; background: #fff; display: flex; flex-direction: column; gap: 2px; }
   .drink:hover { border-color: var(--navy); }
   .drink .n { font-weight: 700; line-height: 1.3; word-break: break-all; }
   .drink .p { font-size: 13px; color: var(--muted); }
+  /* 熱銷前三名：卡片右上角外面一頂皇冠，金銀銅 */
+  .drink.hot { border-width: 2px; border-color: var(--medal); }
+  .drink.hot-1 { --medal: #D9A400; --medal-dark: #6E5200; --medal-bg: #FFF6D6; }
+  .drink.hot-2 { --medal: #9AA3AE; --medal-dark: #47505C; --medal-bg: #F1F3F6; }
+  .drink.hot-3 { --medal: #C27A3D; --medal-dark: #7A4316; --medal-bg: #FBEEE3; }
+  .crown { position: absolute; top: -13px; right: -7px; width: 34px; height: 28px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); pointer-events: none; }
+  .crown svg { display: block; width: 100%; height: 100%; }
+  .crown b { position: absolute; left: 0; right: 0; top: 11px; text-align: center; font-size: 12px; font-weight: 900; color: #fff; line-height: 1; }
+  .hot-label { display: inline-block; margin-top: 2px; font-size: 12px; font-weight: 900; color: var(--medal-dark); background: var(--medal-bg); border-radius: 6px; padding: 0 6px; align-self: flex-start; }
   .tag-cold { display: inline-block; font-size: 12px; font-weight: 700; color: var(--navy); background: var(--sky); border-radius: 6px; padding: 0 5px; margin-left: 4px; vertical-align: 1px; }
   .empty-search { color: var(--muted); padding: 10px 0; }
 
@@ -151,7 +160,7 @@
 <header class="top">
   <div class="wrap">
     <div class="brand">
-      <h1 id="storeName">50嵐 嘉義太保店</h1>
+      <h1 id="storeName">50嵐 嘉義朴子店</h1>
       <p>團購點單</p>
     </div>
     <div class="status" aria-live="polite">
@@ -508,17 +517,52 @@
     });
     var list = q ? active.filter(function (m) { return m.name.indexOf(q) >= 0 || m.category.indexOf(q) >= 0; })
       : active.filter(function (m) { return m.category === S.cat; });
+    var hot = {};
+    (d.hot || []).forEach(function (x) { hot[x.itemId] = x; });
     var grid = $('drinkGrid');
     clear(grid);
     if (!list.length) grid.appendChild(h('p', { class: 'empty-search', text: '找不到「' + q + '」' }));
     list.forEach(function (m) {
       var cold = m.ices.every(function (i) { return i !== '溫' && i !== '熱'; });
       var price = [m.priceM !== null ? 'M ' + m.priceM : '', m.priceL !== null ? 'L ' + m.priceL : ''].filter(String).join(' / ');
-      grid.appendChild(h('button', { class: 'drink', type: 'button', 'data-id': m.id, onclick: function () { pick(m.id); } }, [
+      var hx = hot[m.id];
+      grid.appendChild(h('button', {
+        class: 'drink' + (hx ? ' hot hot-' + hx.rank : ''), type: 'button', 'data-id': m.id,
+        'aria-label': hx ? m.name + '，這一輪熱銷第 ' + hx.rank + ' 名，' + hx.qty + ' 杯' : null,
+        onclick: function () { pick(m.id); }
+      }, [
+        hx ? crown(hx.rank) : null,
         h('span', { class: 'n' }, [m.name, cold ? h('span', { class: 'tag-cold', text: '限冷' }) : null]),
-        h('span', { class: 'p', text: price })
+        h('span', { class: 'p', text: price }),
+        hx ? h('span', { class: 'hot-label', text: '熱銷第 ' + hx.rank + '・' + hx.qty + ' 杯' }) : null
       ]));
     });
+  }
+
+  var CROWN_PATH = 'M3 23 L1 7 L9.5 13.5 L17 2 L24.5 13.5 L33 7 L31 23 Z';
+  function crown(rank) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 34 28');
+    svg.setAttribute('aria-hidden', 'true');
+    var body = document.createElementNS(ns, 'path');
+    body.setAttribute('d', CROWN_PATH);
+    body.setAttribute('fill', 'var(--medal)');
+    body.setAttribute('stroke', 'var(--medal-dark)');
+    body.setAttribute('stroke-width', '1.5');
+    body.setAttribute('stroke-linejoin', 'round');
+    var band = document.createElementNS(ns, 'rect');
+    band.setAttribute('x', '3'); band.setAttribute('y', '23'); band.setAttribute('width', '28'); band.setAttribute('height', '4'); band.setAttribute('rx', '1');
+    band.setAttribute('fill', 'var(--medal-dark)');
+    svg.appendChild(body);
+    svg.appendChild(band);
+    [[1, 7], [17, 2], [33, 7]].forEach(function (p) {
+      var c = document.createElementNS(ns, 'circle');
+      c.setAttribute('cx', p[0]); c.setAttribute('cy', p[1]); c.setAttribute('r', '2');
+      c.setAttribute('fill', 'var(--medal-dark)');
+      svg.appendChild(c);
+    });
+    return h('span', { class: 'crown' }, [svg, h('b', { text: String(rank) })]);
   }
 
   function pick(id) {
