@@ -262,28 +262,33 @@ def main():
         page.screenshot(path=f"{SHOTS}/stats-date-390.png", full_page=True)
         ctx.close()
 
-        # ---------- 熱銷皇冠 ----------
+        # ---------- 熱銷：最上方前三名 ----------
+        ctx, page = new_page(browser)
+        page.goto(BASE + "?mock=1&reset=1&delay=50")
+        wait_ready(page)
+        check("熱銷", "還沒人點時不顯示熱銷區", page.locator("#hotBox").is_hidden())
+        ctx.close()
         ctx, page = new_page(browser)
         page.goto(BASE + "?mock=1&reset=1&demo=1&delay=50")   # 示範：波霸奶茶 2、四季春青茶 1、紅茶拿鐵 1
         wait_ready(page)
-        page.locator("#tabs .tab", has_text="找好茶").click()
-        c2 = page.locator('#drinkGrid .drink[data-id="D003"]')
-        check("熱銷", "四季春青茶第 2 名銀冠", "hot-2" in (c2.get_attribute("class") or "") and c2.locator(".crown").count() == 1 and "熱銷第 2・1 杯" in c2.inner_text())
-        check("熱銷", "沒點的品項沒有皇冠", page.locator('#drinkGrid .drink[data-id="D001"] .crown').count() == 0)
-        page.locator("#tabs .tab", has_text="找奶茶").click()
-        c1 = page.locator('#drinkGrid .drink[data-id="D030"]')
-        check("熱銷", "波霸奶茶第 1 名金冠", "hot-1" in (c1.get_attribute("class") or "") and "熱銷第 1・2 杯" in c1.inner_text())
+        cards = page.locator("#hotGrid .drink")
+        names = [cards.nth(i).locator(".n").inner_text() for i in range(cards.count())]
+        check("熱銷", "最上方依序列出前三名", names == ["波霸奶茶", "四季春青茶", "紅茶拿鐵"], names)
+        check("熱銷", "金銀銅皇冠＋杯數", [cards.nth(i).get_attribute("class").split()[-1] for i in range(3)] == ["hot-1", "hot-2", "hot-3"]
+              and cards.nth(0).locator(".crown").count() == 1 and "2 杯" in cards.nth(0).inner_text(), names)
+        check("熱銷", "分類清單裡不再有皇冠", page.locator("#drinkGrid .crown").count() == 0)
         page.screenshot(path=f"{SHOTS}/hot-390.png", full_page=False)
-        page.locator("#tabs .tab", has_text="找拿鐵").click()
-        c3 = page.locator('#drinkGrid .drink[data-id="D037"]')
-        check("熱銷", "紅茶拿鐵第 3 名銅冠", "hot-3" in (c3.get_attribute("class") or ""))
-        check("熱銷", "全部只有 3 頂皇冠", page.evaluate("document.querySelectorAll('.crown').length") <= 3)
-        # 再點兩杯紅茶拿鐵 → 變第 1 名
-        order(page, "紅茶拿鐵", "大杯", "半糖", "少冰", who="小王", qty=2)
+        cards.nth(2).click()
+        check("熱銷", "點熱銷卡片就選到那杯", page.inner_text("#pickedName") == "紅茶拿鐵" and page.locator("#hotBox").is_hidden())
+        page.locator("#sizeChips .chip", has_text="大杯").click()
+        page.locator("#sugarChips .chip", has_text="半糖").click()
+        page.locator("#iceChips .chip", has_text="少冰").click()
+        page.click("#qtyPlus"); page.click("#qtyPlus")
+        page.fill("#drinker", "小王")
+        page.click("#submitBtn")
         wait_msg(page, "送出了")
-        page.fill("#search", "紅茶拿鐵")
-        page.wait_for_function("() => document.querySelector('#drinkGrid .drink[data-id=\"D037\"]').classList.contains('hot-1')")
-        check("熱銷", "送出後皇冠即時更新（紅茶拿鐵 3 杯變第 1）", True)
+        page.wait_for_function("() => document.querySelector('#hotGrid .drink .n') && document.querySelector('#hotGrid .drink .n').textContent === '紅茶拿鐵'")
+        check("熱銷", "送出後即時更新（紅茶拿鐵 4 杯變第 1）", "4 杯" in page.locator("#hotGrid .drink").first.inner_text())
         ctx.close()
 
         # ---------- A4 必填提示 ----------

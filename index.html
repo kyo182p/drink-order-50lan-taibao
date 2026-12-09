@@ -85,14 +85,17 @@
   .drink .n { font-weight: 700; line-height: 1.3; word-break: break-all; }
   .drink .p { font-size: 13px; color: var(--muted); }
   /* 熱銷前三名：卡片右上角外面一頂皇冠，金銀銅 */
-  .drink.hot { border-width: 2px; border-color: var(--medal); }
+  .hot-title { margin: 0 0 14px; font-size: 14px; font-weight: 900; color: var(--muted); }
+  .hot-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .hot-grid .drink { padding-right: 28px; }
+  .drink.hot { border-width: 2px; border-color: var(--medal); background: var(--medal-bg); }
   .drink.hot-1 { --medal: #D9A400; --medal-dark: #6E5200; --medal-bg: #FFF6D6; }
   .drink.hot-2 { --medal: #9AA3AE; --medal-dark: #47505C; --medal-bg: #F1F3F6; }
   .drink.hot-3 { --medal: #C27A3D; --medal-dark: #7A4316; --medal-bg: #FBEEE3; }
   .crown { position: absolute; top: -13px; right: -7px; width: 34px; height: 28px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); pointer-events: none; }
   .crown svg { display: block; width: 100%; height: 100%; }
   .crown b { position: absolute; left: 0; right: 0; top: 11px; text-align: center; font-size: 12px; font-weight: 900; color: #fff; line-height: 1; }
-  .hot-label { display: inline-block; margin-top: 2px; font-size: 12px; font-weight: 900; color: var(--medal-dark); background: var(--medal-bg); border-radius: 6px; padding: 0 6px; align-self: flex-start; }
+  .hot-label { display: inline-block; margin-top: 2px; font-size: 13px; font-weight: 900; color: var(--medal-dark); }
   .tag-cold { display: inline-block; font-size: 12px; font-weight: 700; color: var(--navy); background: var(--sky); border-radius: 6px; padding: 0 5px; margin-left: 4px; vertical-align: 1px; }
   .empty-search { color: var(--muted); padding: 10px 0; }
 
@@ -203,6 +206,10 @@
       <div class="group" id="gDrink" style="margin-top:0">
         <p class="group-title">飲料</p>
         <div id="pickerOpen">
+          <div id="hotBox" hidden>
+            <p class="hot-title">這一輪熱銷</p>
+            <div id="hotGrid" class="hot-grid"></div>
+          </div>
           <label class="sr" for="search">搜尋飲料</label>
           <input id="search" type="search" placeholder="搜尋，例如：波霸、拿鐵" autocomplete="off">
           <div id="tabs" class="tabs" role="group" aria-label="分類"></div>
@@ -517,24 +524,35 @@
     });
     var list = q ? active.filter(function (m) { return m.name.indexOf(q) >= 0 || m.category.indexOf(q) >= 0; })
       : active.filter(function (m) { return m.category === S.cat; });
-    var hot = {};
-    (d.hot || []).forEach(function (x) { hot[x.itemId] = x; });
+    renderHot();
     var grid = $('drinkGrid');
     clear(grid);
     if (!list.length) grid.appendChild(h('p', { class: 'empty-search', text: '找不到「' + q + '」' }));
     list.forEach(function (m) {
       var cold = m.ices.every(function (i) { return i !== '溫' && i !== '熱'; });
       var price = [m.priceM !== null ? 'M ' + m.priceM : '', m.priceL !== null ? 'L ' + m.priceL : ''].filter(String).join(' / ');
-      var hx = hot[m.id];
-      grid.appendChild(h('button', {
-        class: 'drink' + (hx ? ' hot hot-' + hx.rank : ''), type: 'button', 'data-id': m.id,
-        'aria-label': hx ? m.name + '，這一輪熱銷第 ' + hx.rank + ' 名，' + hx.qty + ' 杯' : null,
+      grid.appendChild(h('button', { class: 'drink', type: 'button', 'data-id': m.id, onclick: function () { pick(m.id); } }, [
+        h('span', { class: 'n' }, [m.name, cold ? h('span', { class: 'tag-cold', text: '限冷' }) : null]),
+        h('span', { class: 'p', text: price })
+      ]));
+    });
+  }
+
+  /** 最上方的熱銷前三名；這一輪還沒人點就整塊不顯示 */
+  function renderHot() {
+    var hot = (S.data.hot || []).filter(function (x) { var m = item(x.itemId); return m && m.active; });
+    $('hotBox').hidden = !hot.length;
+    var g = $('hotGrid'); clear(g);
+    hot.forEach(function (x) {
+      var m = item(x.itemId);
+      g.appendChild(h('button', {
+        class: 'drink hot hot-' + x.rank, type: 'button', 'data-id': m.id,
+        'aria-label': '熱銷第 ' + x.rank + ' 名：' + m.name + '，' + x.qty + ' 杯',
         onclick: function () { pick(m.id); }
       }, [
-        hx ? crown(hx.rank) : null,
-        h('span', { class: 'n' }, [m.name, cold ? h('span', { class: 'tag-cold', text: '限冷' }) : null]),
-        h('span', { class: 'p', text: price }),
-        hx ? h('span', { class: 'hot-label', text: '熱銷第 ' + hx.rank + '・' + hx.qty + ' 杯' }) : null
+        crown(x.rank),
+        h('span', { class: 'n', text: m.name }),
+        h('span', { class: 'hot-label', text: x.qty + ' 杯' })
       ]));
     });
   }
