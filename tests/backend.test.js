@@ -257,24 +257,35 @@ test('沒設統計密碼時拒絕', () => {
   assert.match(r.error, /還沒設定統計密碼/);
 });
 
-test('統計分日期：日期清單、選日期只回那天的有效單', () => {
+test('統計依輪次：預設看目前這一輪（跨天也算同一輪），可以選以前的輪次', () => {
   const { post, gas } = boot();
   post({ action: 'add', token: TOKEN_A, order: good({ drinker: '小明', qty: 2 }) });
+  // 同一輪、隔天點的單（日期不同）照樣算在這一輪
   post({ action: 'add', token: TOKEN_B, order: good({ drinker: '小華' }) });
-  // 把第二筆改成前一天（模擬上一次團購）
-  const rows = gas.__book.getSheetByName('訂單').rows;
-  rows[2][1] = '2026-12-01';
-  const today = post({ action: 'stats', pass: 'demo' });
-  assert.equal(today.ok, true);
-  assert.equal(today.date, today.today);
-  assert.deepEqual(today.orders.map(o => o.drinker), ['小明']);
-  assert.deepEqual(today.dates.map(d => [d.date, d.qty]), [[today.today, 2], ['2026-12-01', 1]]);
-  assert.equal(today.rounds.length, 1);
-  assert.equal('hash' in today.orders[0], false);
-  const old = post({ action: 'stats', pass: 'demo', date: '2026-12-01' });
-  assert.deepEqual(old.orders.map(o => o.drinker), ['小華']);
-  const none = post({ action: 'stats', pass: 'demo', date: '2020-01-01' });
-  assert.deepEqual(none.orders, []);
+  gas.__book.getSheetByName('訂單').rows[2][1] = '2026-12-31';
+  const firstRound = post({ action: 'stats', pass: 'demo' }).roundId;
+  post({ action: 'openRound', adminCode: 'secret-admin' });
+  post({ action: 'add', token: 'tokenCCCCCCCCCCCCCCCCCCCC', order: good({ drinker: '小美' }) });
+
+  const now = post({ action: 'stats', pass: 'demo' });
+  assert.equal(now.ok, true);
+  assert.equal(now.rounds.length, 2);
+  assert.equal(now.rounds[0].current, true);
+  assert.equal(now.rounds[0].status, '開放');
+  assert.equal(now.rounds[0].qty, 1);
+  assert.equal(now.rounds[1].id, firstRound);
+  assert.equal(now.rounds[1].status, '已截止');
+  assert.equal(now.rounds[1].qty, 3);
+  assert.equal(now.roundId, now.rounds[0].id);
+  assert.deepEqual(now.orders.map(o => o.drinker), ['小美']);
+  assert.equal('hash' in now.orders[0], false);
+
+  const old = post({ action: 'stats', pass: 'demo', roundId: firstRound });
+  assert.equal(old.roundId, firstRound);
+  assert.deepEqual(old.orders.map(o => o.drinker).sort(), ['小明', '小華']);
+
+  const bad = post({ action: 'stats', pass: 'demo', roundId: 'nope' });
+  assert.equal(bad.roundId, now.rounds[0].id);
 });
 
 test('統計不含已刪除的單', () => {

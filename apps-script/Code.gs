@@ -90,26 +90,24 @@ function hotItems_(orders, menu) {
     .map(function (id, i) { return { itemId: id, qty: qty[id], rank: i + 1 }; });
 }
 
-/** 統計：要統計密碼（不分大小寫）。回傳有單的日期清單，和指定日期的全部有效訂單。 */
+/** 統計：要統計密碼（不分大小寫）。依「輪次」看（一輪可以跨好幾天）：回傳輪次清單（新到舊）和指定輪次的全部有效訂單。 */
 function stats_(req) {
   requireStatsPass_(req.pass);
   var all = readOrders_().filter(function (o) { return o.status === '有效'; });
-  var counts = {};
-  all.forEach(function (o) { counts[o.date] = (counts[o.date] || 0) + o.qty; });
-  var dates = Object.keys(counts).sort().reverse().slice(0, 120).map(function (d) { return { date: d, qty: counts[d] }; });
-  var today = dateKey_(new Date());
-  var date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : (counts[today] ? today : (dates[0] ? dates[0].date : today));
-  var orders = all.filter(function (o) { return o.date === date; });
-  var roundIds = {};
-  orders.forEach(function (o) { roundIds[o.roundId] = true; });
-  // 這天開的輪次（就算還沒人點）＋這天的單用到的輪次，照開單時間排
-  var rounds = readRounds_().filter(function (r) {
-    return roundIds[r.id] || (r.openedAt && dateKey_(new Date(r.openedAt)) === date);
+  var qty = {};
+  all.forEach(function (o) { qty[o.roundId] = (qty[o.roundId] || 0) + o.qty; });
+  var cur = currentRound_();
+  var rounds = readRounds_().reverse().map(function (r) {
+    var isCur = !!(cur && r.id === cur.id);
+    return { id: r.id, openedAt: r.openedAt, deadline: r.deadline, status: isCur ? cur.status : r.status, current: isCur, qty: qty[r.id] || 0 };
   });
+  var want = String(req.roundId || '');
+  var roundId = rounds.some(function (r) { return r.id === want; }) ? want : (rounds[0] ? rounds[0].id : '');
   var settings = readSettings_();
   return {
-    ok: true, date: date, today: today, dates: dates, rounds: rounds,
-    orders: orders.map(publicOrder_), settings: settings, menu: readMenu_(settings)
+    ok: true, roundId: roundId, rounds: rounds.slice(0, 100),
+    orders: all.filter(function (o) { return o.roundId === roundId; }).map(publicOrder_),
+    settings: settings, menu: readMenu_(settings), today: dateKey_(new Date())
   };
 }
 
