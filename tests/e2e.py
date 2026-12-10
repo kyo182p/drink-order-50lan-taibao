@@ -231,35 +231,30 @@ def main():
         page.click("#openRound")
         page.wait_for_function("() => document.getElementById('statusPill').textContent === '開放中'")
         unlock(page)
-        page.wait_for_selector("#statsRoundBox:not([hidden])")
-        n_opts = page.locator("#statsRound option").count()
-        check("管理", "開新一輪後，統計預設看新的這一輪（空的），可以選輪次", n_opts == 3 and page.locator("#sumEmpty").is_visible(), n_opts)
-        page.select_option("#statsRound", index=0)
-        check("統計", "選全天看得到今天所有輪次", page.locator("#sumList li").count() >= 2)
+        opts = page.locator("#statsRound option").all_inner_texts()
+        check("管理", "開新一輪後，統計預設看新的這一輪（空的）", len(opts) == 2 and "這一輪・開放中" in opts[0] and page.locator("#sumEmpty").is_visible(), opts)
+        page.select_option("#statsRound", index=1)
+        page.wait_for_function("() => document.getElementById('sumList').children.length >= 2")
+        check("統計", "選上一輪看得到上一輪的單", page.locator("#sumList li").count() >= 2 and "已截止" not in opts[1])
         ctx.close()
 
-        # ---------- 統計分日期 ----------
+        # ---------- 統計依輪次：跨天的單算同一輪 ----------
         ctx, page = new_page(browser)
         page.goto(BASE + "?mock=1&reset=1&demo=1&delay=50")
         wait_ready(page)
-        # 把示範訂單裡「小美」那筆改成上一次（12/01）
+        # 把「小美」那筆改成隔天點的（日期不同、同一輪）
         page.evaluate("""() => { const db = JSON.parse(localStorage.getItem('drinkOrderMock.db.v2'));
-          db['訂單'].forEach(r => { if (r[4] === '小美') r[1] = '2026-12-01'; });
+          db['訂單'].forEach(r => { if (r[4] === '小美') r[1] = '2026-12-31'; });
           localStorage.setItem('drinkOrderMock.db.v2', JSON.stringify(db)); }""")
         page.goto(BASE + "?mock=1&delay=50")
         wait_ready(page)
         unlock(page)
-        opts = page.locator("#statsDate option").all_inner_texts()
-        check("統計", "日期清單有今天和 12/1", len(opts) == 2 and "今天" in opts[0] and opts[1].startswith("12/1・1 杯"), opts)
-        today_lines = lines(page)
-        page.select_option("#statsDate", "2026-12-01")
-        page.wait_for_function("() => document.getElementById('sumList').innerText.includes('紅茶拿鐵')")
-        old_lines = lines(page)
+        opts = page.locator("#statsRound option").all_inner_texts()
+        check("統計", "輪次選單只有一輪、標示這一輪和 4 杯", len(opts) == 1 and "這一輪・開放中" in opts[0] and opts[0].endswith("4 杯"), opts)
+        ls = lines(page)
         people = page.inner_text("#peopleList")
-        check("統計", "選 12/1 只看到那天的項目統計和明細",
-              len(old_lines) == 1 and "紅茶拿鐵・大杯・半糖・少冰・加珍珠" in old_lines[0] and "小美" in people and "小明" not in people, (old_lines, people))
-        check("統計", "今天的統計：波霸奶茶・大杯・微糖・少冰 × 2", any("波霸奶茶・大杯・微糖・少冰" in l and "× 2" in l for l in today_lines), today_lines)
-        page.screenshot(path=f"{SHOTS}/stats-date-390.png", full_page=True)
+        check("統計", "不同天點的單都算在這一輪", any("波霸奶茶・大杯・微糖・少冰" in l and "× 2" in l for l in ls) and "小美" in people and "小明" in people, (ls, people))
+        page.screenshot(path=f"{SHOTS}/stats-round-390.png", full_page=True)
         ctx.close()
 
         # ---------- 熱銷：最上方前三名 ----------
