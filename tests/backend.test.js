@@ -173,8 +173,10 @@ test('開新一輪：舊單不算進新一輪', () => {
 
 test('管理動作要正確管理碼', () => {
   const { post } = boot();
-  assert.equal(post({ action: 'openRound', adminCode: 'wrong' }).error, '管理碼不對');
-  assert.equal(post({ action: 'closeRound' }).error, '管理碼不對');
+  // 開單、截止也接受統計密碼，所以管理碼錯時回「密碼不對」
+  assert.equal(post({ action: 'openRound', adminCode: 'wrong' }).error, '密碼不對');
+  assert.equal(post({ action: 'closeRound' }).error, '密碼不對');
+  assert.equal(post({ action: 'remove', orderId: 'x', adminCode: 'wrong' }).error, '找不到這筆單');
   assert.equal(post({ action: 'checkAdmin', adminCode: 'secret-admin' }).ok, true);
 });
 
@@ -183,7 +185,9 @@ test('沒設管理碼時拒絕管理動作', () => {
   const code = loadCodeGs(SRC, gas);
   code.setup();
   const r = JSON.parse(code.doPost({ postData: { contents: JSON.stringify({ action: 'openRound', adminCode: 'x' }) } }).getContent());
-  assert.match(r.error, /還沒設定管理碼/);
+  assert.match(r.error, /還沒設定統計密碼/);
+  const c = JSON.parse(code.doPost({ postData: { contents: JSON.stringify({ action: 'checkAdmin', adminCode: 'x' }) } }).getContent());
+  assert.match(c.error, /還沒設定管理碼/);
 });
 
 test('限速：同一修改碼 3 秒內只能送一次', () => {
@@ -316,4 +320,17 @@ test('熱銷前三名：這一輪、有效單、依品項加總杯數，同杯�
   // 開新一輪就重算
   post({ action: 'openRound', adminCode: 'secret-admin' });
   assert.deepEqual(post({ action: 'load' }).hot, []);
+});
+
+test('開單、截止：統計密碼（不分大小寫）也可以，錯的密碼不行', () => {
+  const { post } = boot({ noRound: true });
+  assert.equal(post({ action: 'openRound', pass: 'nope' }).error, '密碼不對');
+  assert.equal(post({ action: 'openRound' }).error, '密碼不對');
+  assert.equal(post({ action: 'openRound', pass: 'DEMO' }).ok, true);
+  assert.equal(post({ action: 'load' }).round.status, '開放');
+  assert.equal(post({ action: 'closeRound', pass: 'nope' }).error, '密碼不對');
+  assert.equal(post({ action: 'closeRound', pass: 'demo' }).ok, true);
+  assert.equal(post({ action: 'load' }).round.status, '已截止');
+  // 統計密碼不能刪別人的單、不能過管理檢查
+  assert.equal(post({ action: 'checkAdmin', adminCode: 'demo' }).error, '管理碼不對');
 });

@@ -257,6 +257,31 @@ def main():
         page.screenshot(path=f"{SHOTS}/stats-round-390.png", full_page=True)
         ctx.close()
 
+        # ---------- 在統計最下面開單、截止 ----------
+        ctx, page = new_page(browser)
+        page.goto(BASE + "?mock=1&reset=1&demo=1&delay=50")
+        wait_ready(page)
+        check("開關單", "沒輸入密碼看不到開單、截止按鈕", not page.locator("#roundClose").is_visible())
+        unlock(page)
+        check("開關單", "輸入密碼後最下面有開單、截止", page.locator("#roundOpen").is_visible() and page.locator("#roundClose").is_visible()
+              and "開放中" in page.inner_text("#roundNow"), page.inner_text("#roundNow"))
+        page.click("#roundClose")
+        check("開關單", "按一下只會問「確定截止？」不會馬上截止", page.inner_text("#roundClose") == "確定截止？" and page.inner_text("#statusPill") == "開放中")
+        page.click("#roundClose")
+        page.wait_for_function("() => document.getElementById('statusPill').textContent === '已截止'")
+        check("開關單", "按兩下截止：上方變已截止、表單停用", page.evaluate("document.getElementById('orderForm').disabled")
+              and "已截止" in page.inner_text("#roundNow") and page.locator("#roundClose").is_disabled())
+        page.screenshot(path=f"{SHOTS}/round-closed-390.png", full_page=True)
+        page.click("#roundOpen"); page.click("#roundOpen")
+        page.wait_for_function("() => document.getElementById('statusPill').textContent === '開放中'")
+        page.wait_for_function("() => document.querySelectorAll('#statsRound option').length === 2")
+        opts = page.locator("#statsRound option").all_inner_texts()
+        check("開關單", "按兩下開新一輪：可以點了，統計換到新的一輪（空的），舊的一輪在選單裡",
+              not page.evaluate("document.getElementById('orderForm').disabled") and "這一輪・開放中" in opts[0] and opts[1].endswith("4 杯")
+              and page.locator("#sumEmpty").is_visible(), opts)
+        check("開關單", "沒有進 #admin 也做得到", "#admin" not in page.url and page.locator("#adminCard").is_hidden())
+        ctx.close()
+
         # ---------- 熱銷：最上方前三名 ----------
         ctx, page = new_page(browser)
         page.goto(BASE + "?mock=1&reset=1&delay=50")

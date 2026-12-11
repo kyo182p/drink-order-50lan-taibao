@@ -151,6 +151,8 @@
   .admin { border: 2px dashed var(--navy); }
   .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
   select { width: 100%; min-height: 46px; padding: 8px 10px; border: 1.5px solid #B8C2D3; border-radius: 10px; background: #fff; font-weight: 700; color: var(--navy-deep); }
+  .round-box { margin-top: 18px; padding: 14px; border: 2px dashed var(--navy); border-radius: 12px; }
+  .round-now { margin: 0 0 10px; font-weight: 900; color: var(--navy-deep); }
   .sub-title { margin: 18px 0 6px; font-size: 16px; font-weight: 900; color: var(--navy-deep); }
   .muted { color: var(--muted); }
   .loading { padding: 30px 0; text-align: center; color: var(--muted); font-weight: 700; }
@@ -297,6 +299,19 @@
         <summary id="peopleSummary">每個人的明細</summary>
         <div id="peopleList"></div>
       </details>
+
+      <div class="round-box">
+        <h3 class="sub-title" style="margin-top:0">開單、截止</h3>
+        <p id="roundNow" class="round-now"></p>
+        <label class="field" for="roundDeadline">新一輪的截止時間（可不填）</label>
+        <input id="roundDeadline" type="datetime-local">
+        <div class="actions">
+          <button id="roundOpen" class="btn" type="button">開新一輪</button>
+          <button id="roundClose" class="btn danger" type="button">截止這一輪</button>
+        </div>
+        <p class="hint">開新一輪後，舊的單留在試算表，可以從上面的輪次選單看。</p>
+        <p id="roundMsg" class="msg" role="status"></p>
+      </div>
     </div>
   </section>
 
@@ -741,6 +756,7 @@
     if (!open) return;
     var r = S.stats;
 
+    renderRoundBox();
     var rs = $('statsRound'); clear(rs);
     if (!r.rounds.length) rs.appendChild(h('option', { value: '', text: '還沒開過單' }));
     r.rounds.forEach(function (x) {
@@ -781,6 +797,46 @@
         h('div', { class: 'person-head' }, [h('span', { text: p.name }), h('span', { text: p.qty + ' 杯　' + money(p.amount) })]),
         h('ul', null, items)
       ]));
+    });
+  }
+
+  function renderRoundBox() {
+    var r = S.data && S.data.round;
+    $('roundNow').textContent = !r ? '目前：還沒開單' :
+      '目前：' + (r.status === '開放' ? '開放中' : '已截止') + (r.deadline ? '，截止 ' + fmtTime(r.deadline) : (r.status === '開放' ? '，截止時間未定' : ''));
+    $('roundClose').disabled = !isOpen();
+  }
+
+  /** 開單、截止要按兩下確認，避免誤觸 */
+  function confirmButton(btn, label, confirmLabel, run) {
+    var timer = null;
+    btn.addEventListener('click', function () {
+      if (!btn.classList.contains('confirm')) {
+        btn.classList.add('confirm'); btn.textContent = confirmLabel;
+        timer = setTimeout(function () { btn.classList.remove('confirm'); btn.textContent = label; }, 4000);
+        return;
+      }
+      clearTimeout(timer);
+      btn.classList.remove('confirm'); btn.textContent = label;
+      run();
+    });
+  }
+
+  function roundAction(action, extra) {
+    var m = $('roundMsg');
+    m.className = 'msg'; m.textContent = '處理中…';
+    $('roundOpen').disabled = true; $('roundClose').disabled = true;
+    return call(action, Object.assign({ pass: S.statsPass }, extra || {})).then(function () {
+      m.className = 'msg ok';
+      m.textContent = action === 'openRound' ? '新的一輪開好了，大家可以點了' : '已截止，不能再點或修改';
+      $('roundDeadline').value = '';
+      if (action === 'openRound') S.statsRoundId = null;
+      return refreshAll();
+    }).catch(function (err) {
+      m.className = 'msg err'; m.textContent = err.net ? '連不到後端，再試一次' : err.message;
+    }).then(function () {
+      $('roundOpen').disabled = false;
+      renderRoundBox();
     });
   }
 
@@ -958,6 +1014,11 @@
   });
   $('statsPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('statsGo').click(); });
   $('statsRound').addEventListener('change', function (e) { loadStats(e.target.value); });
+  confirmButton($('roundOpen'), '開新一輪', '確定開新一輪？', function () {
+    var v = $('roundDeadline').value;
+    roundAction('openRound', { deadline: v ? new Date(v).toISOString() : '' });
+  });
+  confirmButton($('roundClose'), '截止這一輪', '確定截止？', function () { roundAction('closeRound'); });
   $('statsClose').addEventListener('click', function () {
     S.statsOpen = false;
     renderStats();

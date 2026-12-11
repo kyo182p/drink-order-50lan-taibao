@@ -154,7 +154,7 @@ function remove_(req) {
 }
 
 function openRound_(req) {
-  requireAdmin_(req.adminCode);
+  requireRoundManager_(req);
   var sh = sheet_('rounds');
   var statusCol = HEADERS.rounds.indexOf('狀態') + 1;
   var last = sh.getLastRow();
@@ -177,7 +177,7 @@ function openRound_(req) {
 }
 
 function closeRound_(req) {
-  requireAdmin_(req.adminCode);
+  requireRoundManager_(req);
   var sh = sheet_('rounds');
   var last = sh.getLastRow();
   if (last < 2) fail_('還沒有任何一輪');
@@ -386,6 +386,12 @@ function requireAdmin_(code) {
   var real = PropertiesService.getScriptProperties().getProperty('ADMIN_CODE');
   if (!real) fail_('還沒設定管理碼（指令碼屬性 ADMIN_CODE）');
   if (!checkAdmin_(code)) fail_('管理碼不對');
+}
+
+/** 開單、截止：管理碼或統計密碼都可以 */
+function requireRoundManager_(req) {
+  if (checkAdmin_(req.adminCode)) return;
+  requireStatsPass_(req.pass);
 }
 
 function requireStatsPass_(pass) {
